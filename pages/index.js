@@ -537,7 +537,6 @@ function QuestionModal({ question, onFinish, onAward, onResolved, activePowerUp,
               case 'higherlower': return <HigherLowerQuestion {...props} />;
               case 'top5':        return <Top5Question {...props} />;
               case 'guessscore':  return <GuessTheScoreQuestion {...props} />;
-              case 'clubcombo':   return <ClubComboQuestion {...props} />;
               default:            return <TextQuestion {...props} />;
             }
           })()}
@@ -650,18 +649,6 @@ function TextQuestion({ question, onFinish, onAward, onResolved, activePowerUp }
   return (
     <>
       <p className="body-font text-xl text-stone-800 mb-4 leading-relaxed">{question.q}</p>
-      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
-    </>
-  );
-}
-
-function ClubComboQuestion({ question, onFinish, onAward, onResolved, activePowerUp }) {
-  return (
-    <>
-      <p className="body-font text-stone-600 text-center mb-2 text-sm">Ποιος ποδοσφαιριστής έχει παίξει και στις δύο ομάδες;</p>
-      <div className="bg-teal-700 rounded-xl py-4 px-4 mb-4 text-center">
-        <p className="handwritten text-3xl text-white font-bold leading-snug">{question.q}</p>
-      </div>
       <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
     </>
   );

@@ -67,7 +67,7 @@ Keep a mix of values in the sheets. The even-total rule needs some questions wit
 | Top 5 | `question`, `answer` | exactly 5 answers separated by `\|`, **in ranking order** (1st place first) |
 | Retro Transfers | `period`, `year`, `from`, `to`, `player`, `multiplier` | shown as "period year", then "from ▶ to"; `player` is the answer |
 | Higher/Lower | `subject`, `values`, `answer`, `multiplier` | `values` = two options split by `&`, `\|` or `vs`; `answer` must be **exactly** the option with the higher value (the "higher" one, always) |
-| Club Combo | `question`, `answer`, `multiplier` | `question` is the two clubs, e.g. `Άρσεναλ, Ρόμα` (the game adds the prompt "Ποιος ποδοσφαιριστής έχει παίξει και στις δύο ομάδες;"); `answer` is the list of players who played for both, separated by `\|`. Any one of them is correct, and after a wrong answer or a pass all of them are shown |
+| Club Combo | `question`, `answer`, `multiplier` | `question` is the full question as it should be shown, e.g. `Ποιος ποδοσφαιριστής έχει αγωνιστεί σε Άρσεναλ και Ρόμα;`; `answer` is the list of players who played for both, separated by `\|`. Any one of them is correct, and after a wrong answer or a pass all of them are shown |
 | Guess the Score | `question`, `answer`, `scorers` | `question` = the match; `answer` = score in the same order as the teams, e.g. `4-0`; `scorers` = one name per scorer separated by `\|` (empty for 0-0) |
 
 ### Guess the Score scoring
