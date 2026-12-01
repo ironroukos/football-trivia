@@ -2,26 +2,28 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Beer, Check, X, RotateCcw, Sparkles, Minus, Plus, Trophy } from 'lucide-react';
 import { normalize } from '../lib/normalize';
 import { sameScore, splitNames } from '../lib/score';
+import { drawQuestions } from '../lib/draw';
 // ============================================================================
 // CATEGORY CONFIG
 // ============================================================================
 // Every category is a free pick in the draft. Teams alternate until DRAFT_SIZE are chosen.
-// The multiplier on each chip is what the game actually uses (the API value is only a fallback).
+// The value of each chip is the `multiplier` of the question drawn for it (see lib/draw.js).
 const DRAFT_SIZE = 8;
 
 const ALL_CATEGORIES = [
-  { name: 'History',         multipliers: [2, 2], bg: '#8B4A2B', textColor: '#fff5e6' },
-  { name: 'Geography',       multipliers: [2, 2], bg: '#4A9FD9', textColor: '#ffffff' },
-  { name: 'Logo Quiz',       multipliers: [1, 1], bg: '#C8102E', textColor: '#ffffff' },
-  { name: 'Player ID',       multipliers: [2, 2], bg: '#7B3FBF', textColor: '#ffffff' },
-  { name: 'Manager ID',      multipliers: [2, 2], bg: '#4338CA', textColor: '#ffffff' },
-  { name: "Who's Missing",   multipliers: [3, 3], bg: '#7BC142', textColor: '#f5ffe8' },
-  { name: 'Top 5',           multipliers: [3, 3], bg: '#4A7C28', textColor: '#f5ffe8' },
-  { name: 'Retro Transfers', multipliers: [2, 2], bg: '#1B4E7C', textColor: '#ffffff' },
-  { name: 'Higher/Lower',    multipliers: [1, 1], bg: '#EA7E1E', textColor: '#ffffff' },
-  { name: 'Club Combo',      multipliers: [2, 2], bg: '#2C7873', textColor: '#ffffff' },
-  { name: 'Lost Files',      multipliers: [3, 3], bg: '#5C4A6E', textColor: '#ffffff' },
-  { name: 'Guess the Score', multipliers: [2, 2], bg: '#BE185D', textColor: '#ffffff' },
+  { name: 'History',         bg: '#8B4A2B', textColor: '#fff5e6' },
+  { name: 'Geography',       bg: '#4A9FD9', textColor: '#ffffff' },
+  { name: 'Logo Quiz',       bg: '#C8102E', textColor: '#ffffff' },
+  { name: 'Player ID',       bg: '#7B3FBF', textColor: '#ffffff' },
+  { name: 'Manager ID',      bg: '#4338CA', textColor: '#ffffff' },
+  { name: "Who's Missing",   bg: '#7BC142', textColor: '#f5ffe8' },
+  { name: 'Top 5',           bg: '#4A7C28', textColor: '#f5ffe8' },
+  { name: 'Retro Transfers', bg: '#1B4E7C', textColor: '#ffffff' },
+  { name: 'Higher/Lower',    bg: '#EA7E1E', textColor: '#ffffff' },
+  { name: 'Club Combo',      bg: '#2C7873', textColor: '#ffffff' },
+  { name: 'Lost Files',      bg: '#5C4A6E', textColor: '#ffffff' },
+  { name: 'Guess the Score', bg: '#BE185D', textColor: '#ffffff' },
+  { name: 'Mystery Questions', bg: '#334155', textColor: '#ffffff' },
 ];
 
 // ============================================================================
@@ -104,7 +106,10 @@ export default function FootballTrivia() {
   const [winnerIdx, setWinnerIdx] = useState(null);
   const [activeCategories, setActiveCategories] = useState(null);
 
+  // `questions` holds the full pool of every category (used by the draft to grey out categories
+  // without enough questions); `drawn` holds the 2 questions drawn per chosen category for this game.
   const [questions, setQuestions] = useState({});
+  const [drawn, setDrawn] = useState({});
   const [questionsLoading, setQuestionsLoading] = useState(false);
   const [questionsError, setQuestionsError] = useState(null);
 
@@ -128,24 +133,20 @@ export default function FootballTrivia() {
       });
   };
 
- const totalSlots = (activeCategories || []).reduce((sum, c) => sum + c.multipliers.length, 0);
+  const totalSlots = (activeCategories || []).reduce((sum, c) => sum + (drawn[c.name] || []).length, 0);
 
   useEffect(() => {
-    if (phase !== 'play') return;
+    if (phase !== 'play' || totalSlots === 0) return;
     if (Object.keys(usedQuestions).length >= totalSlots) {
       setPhase('finished');
     }
   }, [usedQuestions, phase, totalSlots]);
 
-  const openQuestion = (category, multiplier, slotIndex) => {
+  const openQuestion = (category, slotIndex) => {
     const key = `${category}-${slotIndex}`;
     if (usedQuestions[key]) return;
 
-    const pool = questions[category] || [];
-    if (pool.length === 0) return;
-
-    const question =
-      pool.find(q => q.slotIndex === slotIndex) ?? pool[slotIndex] ?? pool[0];
+    const question = (drawn[category] || [])[slotIndex];
     if (!question) return;
 
     setActiveQuestion({
@@ -154,7 +155,7 @@ export default function FootballTrivia() {
       a: question.answer,
       imageUrl: question.image_url,
       category,
-      multiplier,
+      multiplier: question.multiplier,
       slotKey: key,
     });
   };
@@ -229,6 +230,7 @@ export default function FootballTrivia() {
     setWinnerIdx(null);
     setActiveCategories(null);
     setQuestions({});
+    setDrawn({});
     setQuestionsError(null);
     setPhase('landing');
   };
@@ -268,6 +270,10 @@ export default function FootballTrivia() {
         error={questionsError}
         onRetry={loadQuestions}
         onComplete={(picked) => {
+          // Draw the 16 questions now, so the chips can show each question's own value and the
+          // points up for grabs add up to an even number.
+          const { drawn: drawnQuestions } = drawQuestions(questions, picked.map((c) => c.name));
+          setDrawn(drawnQuestions);
           setActiveCategories(picked);
           startGame(first);
         }}
@@ -301,7 +307,7 @@ export default function FootballTrivia() {
         {/* Category grid — 2 cols, bigger tap targets */}
         <div className="grid grid-cols-2 gap-2 mb-4">
          {(activeCategories || []).map((cat) => (
-            <CategoryCard key={cat.name} category={cat} usedQuestions={usedQuestions} onPick={openQuestion} hasQuestions={(questions[cat.name] || []).length > 0} />
+            <CategoryCard key={cat.name} category={cat} slots={drawn[cat.name] || []} usedQuestions={usedQuestions} onPick={openQuestion} />
           ))}
         </div>
 
@@ -366,7 +372,8 @@ export default function FootballTrivia() {
 // ============================================================================
 // CATEGORY CARD — bigger chips for touch
 // ============================================================================
-function CategoryCard({ category, usedQuestions, onPick, hasQuestions }) {
+function CategoryCard({ category, slots, usedQuestions, onPick }) {
+  const hasQuestions = slots.length > 0;
   return (
     <div className="rounded-xl overflow-hidden card-shadow" style={{ backgroundColor: category.bg }}>
       <div className="py-1.5 px-2 text-center border-b-2" style={{ borderColor: 'rgba(0,0,0,0.2)' }}>
@@ -375,19 +382,19 @@ function CategoryCard({ category, usedQuestions, onPick, hasQuestions }) {
         </h3>
       </div>
       <div className="flex justify-around items-center py-2.5 gap-2 px-2">
-        {category.multipliers.map((mult, idx) => {
+        {slots.map((slot, idx) => {
           const used = usedQuestions[`${category.name}-${idx}`];
           return (
             <button
               key={idx}
-              onClick={() => onPick(category.name, mult, idx)}
+              onClick={() => onPick(category.name, idx)}
               disabled={used || !hasQuestions}
               title={!hasQuestions ? 'Ερωτήσεις μη διαθέσιμες' : undefined}
               className={`w-14 h-14 rounded-full bg-white body-font text-lg font-bold text-stone-800 chip-shadow transition ${
                 used || !hasQuestions ? 'opacity-30 cursor-not-allowed' : 'active:scale-95'
               }`}
             >
-              {used ? '—' : `x${mult}`}
+              {used ? '—' : `x${slot.multiplier}`}
             </button>
           );
         })}
@@ -530,6 +537,7 @@ function QuestionModal({ question, onFinish, onAward, onResolved, activePowerUp,
               case 'higherlower': return <HigherLowerQuestion {...props} />;
               case 'top5':        return <Top5Question {...props} />;
               case 'guessscore':  return <GuessTheScoreQuestion {...props} />;
+              case 'clubcombo':   return <ClubComboQuestion {...props} />;
               default:            return <TextQuestion {...props} />;
             }
           })()}
@@ -586,7 +594,12 @@ function AnswerInput({ question, onFinish, onAward, onResolved, activePowerUp })
             : <><X size={28} className="text-red-700" /><span className="handwritten text-2xl text-red-700 font-bold">{result.passed ? 'Πάσο' : 'Λάθος'}</span></>
           }
         </div>
-        {!result.correct && result.canonical && (
+        {!result.correct && question.type === 'clubcombo' && (
+          <p className="body-font text-stone-600 text-sm mb-1">
+            Σωστές απαντήσεις: <strong>{(question.a || '').split('|').map((x) => x.trim()).filter(Boolean).join(', ')}</strong>
+          </p>
+        )}
+        {!result.correct && question.type !== 'clubcombo' && result.canonical && (
           <p className="body-font text-stone-600 text-sm mb-1">Σωστή: <strong>{result.canonical}</strong></p>
         )}
         {result.note && <p className="body-font text-stone-700 text-sm">{result.note}</p>}
@@ -637,6 +650,18 @@ function TextQuestion({ question, onFinish, onAward, onResolved, activePowerUp }
   return (
     <>
       <p className="body-font text-xl text-stone-800 mb-4 leading-relaxed">{question.q}</p>
+      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
+    </>
+  );
+}
+
+function ClubComboQuestion({ question, onFinish, onAward, onResolved, activePowerUp }) {
+  return (
+    <>
+      <p className="body-font text-stone-600 text-center mb-2 text-sm">Ποιος ποδοσφαιριστής έχει παίξει και στις δύο ομάδες;</p>
+      <div className="bg-teal-700 rounded-xl py-4 px-4 mb-4 text-center">
+        <p className="handwritten text-3xl text-white font-bold leading-snug">{question.q}</p>
+      </div>
       <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
     </>
   );

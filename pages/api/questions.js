@@ -1,4 +1,7 @@
 // pages/api/questions.js
+// Returns the FULL pool of valid questions of every category. The client draws the 16 questions of a
+// game after the category draft (see lib/draw.js), so that the points up for grabs add up to an even number.
+import { parseMultiplier } from '../../lib/draw';
 
 const CATEGORY_MULTIPLIERS = {
   'History': 2,
@@ -13,6 +16,15 @@ const CATEGORY_MULTIPLIERS = {
   'Club Combo': 2,
   'Lost Files': 2,
   'Guess the Score': 2,
+  'Mystery Questions': 2,
+};
+
+// Categories whose value does not depend on the `multiplier` column.
+// Guess the Score pays 1 point for the score and 2 with the scorers, so 2 is its maximum.
+const FIXED_MULTIPLIERS = {
+  "Who's Missing": 3,
+  'Top 5': 3,
+  'Guess the Score': 2,
 };
 
 const CATEGORY_TYPES = {
@@ -25,12 +37,11 @@ const CATEGORY_TYPES = {
   'Higher/Lower':     'higherlower',
   "Who's Missing":    'whomissing',
   'Top 5':            'top5',
-  'Club Combo':        'text',
+  'Club Combo':        'clubcombo',
   'Lost Files':        'imageText',
   'Guess the Score':   'guessscore',
+  'Mystery Questions': 'text',
 };
-
-const QUESTIONS_PER_CATEGORY = 2;
 
 const CATEGORY_ENVS = [
   { name: 'History',          url: process.env.SHEET_History },
@@ -45,16 +56,8 @@ const CATEGORY_ENVS = [
   { name: 'Club Combo',       url: process.env.SHEET_Club_Combo },
   { name: 'Lost Files',       url: process.env.SHEET_Lost_Files },
   { name: 'Guess the Score',  url: process.env.SHEET_Guess_the_Score },
+  { name: 'Mystery Questions', url: process.env.SHEET_Mystery_Questions },
 ];
-
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
 
 function parseCsv(csvText) {
   const lines = csvText.trim().replace(/\r/g, '').split('\n');
@@ -80,9 +83,17 @@ function parseCsv(csvText) {
   });
 }
 
-function buildQuestion(row, name, slotIndex) {
+// Difficulty of one question: the `multiplier` column (1, 2 or 3), or the category default
+// when the cell is empty or invalid. The old plural header `multipliers` is accepted as well.
+function resolveMultiplier(row, name) {
+  if (FIXED_MULTIPLIERS[name]) return FIXED_MULTIPLIERS[name];
+  const fallback = CATEGORY_MULTIPLIERS[name] || 1;
+  return parseMultiplier(row.multiplier || row.multipliers, fallback);
+}
+
+function buildQuestion(row, name) {
   const type = CATEGORY_TYPES[name] || 'text';
-  const multiplier = CATEGORY_MULTIPLIERS[name] || 1;
+  const multiplier = resolveMultiplier(row, name);
 
   switch (type) {
 
@@ -91,7 +102,6 @@ function buildQuestion(row, name, slotIndex) {
         type,
         category: name,
         multiplier,
-        slotIndex,
         question: row.period  || row.question || '',
         answer:   row.player  || row.answer   || '',
         from:     row.from    || '',
@@ -105,7 +115,6 @@ function buildQuestion(row, name, slotIndex) {
         type,
         category: name,
         multiplier,
-        slotIndex,
         question:  row.question    || '',
         answer:    row.answer      || '',
         image_url: row['img_url']  || null,
@@ -116,7 +125,6 @@ function buildQuestion(row, name, slotIndex) {
         type,
         category: name,
         multiplier,
-        slotIndex,
         question:  row.question    || '',
         answer:    row.answer      || '',
         image_url: row['img_url']  || null,
@@ -127,7 +135,6 @@ function buildQuestion(row, name, slotIndex) {
         type,
         category: name,
         multiplier,
-        slotIndex,
         question:   row.question      || '',
         answer:     row.answer        || '',
         image_url:  row['img_url']    || null,
@@ -138,7 +145,6 @@ function buildQuestion(row, name, slotIndex) {
         type,
         category: name,
         multiplier,
-        slotIndex,
         question:  row.question || '',
         answer:    row.answer   || '',
         scorers:   row.scorers  || '',
@@ -150,13 +156,13 @@ function buildQuestion(row, name, slotIndex) {
         type,
         category: name,
         multiplier,
-        slotIndex,
         subject:  row.subject || '',
         values:   row.values  || '',
         answer:   row.answer  || '',
         image_url: null,
       };
 
+    case 'clubcombo':
     case 'top5':
     case 'text':
     default:
@@ -164,7 +170,6 @@ function buildQuestion(row, name, slotIndex) {
         type,
         category: name,
         multiplier,
-        slotIndex,
         question:  row.question || '',
         answer:    row.answer   || '',
         image_url: null,
@@ -185,9 +190,7 @@ export default async function handler(req, res) {
         try {
           const response = await fetch(url);
           const csv = await response.text();
-          const rows = parseCsv(csv);
-          const picked = shuffle(rows).slice(0, QUESTIONS_PER_CATEGORY);
-          const questions = picked.map((row, slotIndex) => buildQuestion(row, name, slotIndex));
+          const questions = parseCsv(csv).map((row) => buildQuestion(row, name));
           return { name, questions };
         } catch (err) {
           console.error(`Failed to fetch ${name} (attempt ${attempt}):`, err.message);
