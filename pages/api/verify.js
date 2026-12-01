@@ -12,7 +12,7 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: 'Too many requests — slow down!' });
   }
 
-  const { question, sheetAnswer, userAnswer, verifyLive } = req.body;
+  const { question, sheetAnswer, userAnswer, verifyLive, category } = req.body;
 
   if (!sheetAnswer || !userAnswer) {
     return res.status(400).json({ error: 'Missing fields' });
@@ -29,6 +29,10 @@ export default async function handler(req, res) {
       note: 'Matched locally',
     });
   }
+
+  // Lost Files questions like "put the 3 missing teams in the right order" store the answer as an
+  // ordered, comma-separated list: the same items in another order must not be accepted.
+  const orderMatters = category === 'Lost Files' && sheetAnswer.includes(',');
 
   // === CLAUDE SDK FALLBACK (fuzzy + live check) ===
   try {
@@ -61,7 +65,9 @@ Respond ONLY with valid JSON, no markdown:
           content: `Question: ${question}
 Sheet answer: ${sheetAnswer}
 Player answer: ${userAnswer}
-Verify live: ${verifyLive ? 'yes' : 'no'}`,
+Verify live: ${verifyLive ? 'yes' : 'no'}${orderMatters
+  ? '\nOrder matters: the sheet answer is an ORDERED list. Mark INCORRECT if the player names the same items in a different order.'
+  : ''}`,
         },
       ],
     });
