@@ -14,6 +14,19 @@ A Next.js pub quiz for two teams, with 13 football categories, a coin-flip start
    - **Pass** is available on every question: 0 points, the correct answer is shown.
    - **×2** (one per team): a correct answer gives double points. A wrong answer or a pass gives 0 and the ×2 is spent anyway.
 
+## Two phones (rooms)
+
+Besides the one-phone game, two people can play from their own phones:
+
+1. One player taps **Δημιουργία παιχνιδιού** and gets a 4-letter code and a link (`/?room=CODE`). They are the red team.
+2. The other opens the link or taps **Μπαίνω με κωδικό** and types the code. They are the blue team.
+3. Both phones show the same game. The coin-flip guesses are hidden until both teams have locked. Only the team whose turn it is can pick a category, open a question, answer, pass or arm ×2. The other phone watches the same question with no answer box and sees the result.
+4. Refreshing or closing a tab returns to the same room (the code and a secret token are kept in the browser). A room expires 6 hours after its last move. If the opponent's phone goes away a notice is shown and the game waits for them.
+
+Rooms are stored in Redis (Upstash, via the Vercel KV integration). Without those env vars the server keeps rooms in memory, which is fine for `npm run dev` but not for Vercel (every request can land on a different instance).
+
+How it works: the whole game is one object (`lib/gameState.js`, a reducer shared with the one-phone game). Each phone polls the room every 1.5 s; the phone whose turn it is saves the new state with the version it last saw, and the server answers 403 (not your turn) or 409 (stale version). Players can see the answers in the browser's dev tools, since the question pool is sent to both phones.
+
 ## Getting Started
 
 ```
@@ -45,7 +58,13 @@ SHEET_Club_Combo=https://...
 SHEET_Lost_Files=https://...
 SHEET_Guess_the_Score=https://...
 SHEET_Mystery_Questions=https://...
+
+# Two-phone rooms (added automatically by the Vercel "Upstash for Redis" / KV integration)
+KV_REST_API_URL=https://...
+KV_REST_API_TOKEN=...
 ```
+
+`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` work as well.
 
 ## Sheet format
 
@@ -84,10 +103,18 @@ Scorers are typed in one field, separated by commas. Spelling, Greek/Latin and n
 pages/
   index.js          — Game UI (all React components)
   api/
+    room/           — Two-phone rooms: create, join, read (poll) / write the state, hidden coin-flip guess
     questions.js    — Fetches the Google Sheets CSVs and returns the full question pool of every category
     coinflip.js     — Random question for the coin flip
     verify.js       — Claude-powered answer verification with local normalize fallback
+components/
+  RoomScreens.js    — Screens that only exist in a room (lobby, hidden coin flip, waiting view of the open question)
 lib/
+  gameState.js      — The whole game state in one object plus its reducer (used by both modes)
+  useRoom.js        — Client hook: create / join, poll, save changes, rejoin after a refresh
+  roomLogic.js      — Server rules for rooms (who may write, hidden guesses, codes)
+  roomStore.js      — Redis (or in-memory) storage with compare-and-set
+  coinQuestion.js   — Random coin-flip question from the sheet, for the room server
   draw.js           — `multiplier` parsing and the random draw of 16 questions with an even total (tests: `npm test`)
   normalize.js      — Shared Greek/Latin transliteration + accent stripping (removes digits!)
   score.js          — Score parsing and scorer-list splitting for Guess the Score

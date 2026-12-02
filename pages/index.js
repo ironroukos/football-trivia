@@ -1,14 +1,16 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Beer, Check, X, RotateCcw, Sparkles, Minus, Plus, Trophy } from 'lucide-react';
 import { normalize } from '../lib/normalize';
 import { sameScore, splitNames } from '../lib/score';
 import { drawQuestions } from '../lib/draw';
+import { initialGame, gameReducer, activeQuestionOf, pointsFor, DRAFT_SIZE } from '../lib/gameState';
+import { useRoom } from '../lib/useRoom';
+import { RoomStatusScreen, LobbyScreen, RoomCoinFlip, WatchingQuestion, RoomNotice } from '../components/RoomScreens';
 // ============================================================================
 // CATEGORY CONFIG
 // ============================================================================
 // Every category is a free pick in the draft. Teams alternate until DRAFT_SIZE are chosen.
 // The value of each chip is the `multiplier` of the question drawn for it (see lib/draw.js).
-const DRAFT_SIZE = 8;
 
 const ALL_CATEGORIES = [
   { name: 'History',         bg: '#8B4A2B', textColor: '#fff5e6' },
@@ -93,25 +95,17 @@ const sharedStyle = `
 // MAIN APP
 // ============================================================================
 export default function FootballTrivia() {
-  const [scores, setScores] = useState([0, 0]);
-  const [scoreBreakdown, setScoreBreakdown] = useState({ 0: {}, 1: {} });
-  const [activeQuestion, setActiveQuestion] = useState(null);
-  const [usedQuestions, setUsedQuestions] = useState({});
-  const [turn, setTurn] = useState(0);
-  const [powerUps, setPowerUps] = useState({ 0: { x2: true }, 1: { x2: true } });
-  const [activePowerUp, setActivePowerUp] = useState(null);
-  const [questionResolved, setQuestionResolved] = useState(false);
-  const [phase, setPhase] = useState('landing');
-  const [teamNames, setTeamNames] = useState(['RED team', 'BLUE team']);
-  const [winnerIdx, setWinnerIdx] = useState(null);
-  const [activeCategories, setActiveCategories] = useState(null);
+  // The whole game lives in one object (see lib/gameState.js). In a 2-player room the same object is
+  // saved on the server and shown on both phones; only the team whose turn it is may change it.
+  const [game, setGame] = useState(() => initialGame());
+  const gameRef = useRef(game);
 
   // `questions` holds the full pool of every category (used by the draft to grey out categories
-  // without enough questions); `drawn` holds the 2 questions drawn per chosen category for this game.
+  // without enough questions); the 2 questions drawn per chosen category live in `game.drawn`.
   const [questions, setQuestions] = useState({});
-  const [drawn, setDrawn] = useState({});
   const [questionsLoading, setQuestionsLoading] = useState(false);
   const [questionsError, setQuestionsError] = useState(null);
+  const [prefillCode, setPrefillCode] = useState('');
 
   // Questions are loaded when the draft starts (so unavailable categories can be greyed out)
   // and can be retried from the draft screen.
@@ -133,137 +127,135 @@ export default function FootballTrivia() {
       });
   };
 
-  const totalSlots = (activeCategories || []).reduce((sum, c) => sum + (drawn[c.name] || []).length, 0);
+  // things that follow a change of phase, on this phone only
+  const afterChange = (prev, next) => {
+    if (next.phase === 'draft' && prev.phase !== 'draft') loadQuestions();
+    if (next.phase === 'landing' || (next.phase === 'coinflip' && prev.phase === 'finished')) {
+      setQuestions({});
+      setQuestionsError(null);
+    }
+  };
+
+  const room = useRoom({
+    onRemote: (state) => {
+      const prev = gameRef.current;
+      gameRef.current = state;
+      setGame(state);
+      afterChange(prev, state);
+    },
+  });
+  const inRoom = !!room.conn;
+  const mySide = room.conn ? room.conn.side : null;
+
+  // Every change goes through here. In a room, a phone that is not the actor is ignored
+  // (the server refuses it as well); the one exception is starting a new game after the end.
+  const dispatch = (action) => {
+    const prev = gameRef.current;
+    if (inRoom && !(prev.actor === mySide || (prev.phase === 'finished' && action.type === 'reset'))) return prev;
+    const next = gameReducer(prev, action);
+    if (next === prev) return prev;
+    gameRef.current = next;
+    setGame(next);
+    afterChange(prev, next);
+    if (inRoom) room.push(next);
+    return next;
+  };
 
   useEffect(() => {
-    if (phase !== 'play' || totalSlots === 0) return;
-    if (Object.keys(usedQuestions).length >= totalSlots) {
-      setPhase('finished');
-    }
-  }, [usedQuestions, phase, totalSlots]);
+    // a link like /?room=KX7Q opens the "join with a code" box
+    const code = new URLSearchParams(window.location.search).get('room');
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (code) setPrefillCode(code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4));
+  }, []);
 
-  const openQuestion = (category, slotIndex) => {
-    const key = `${category}-${slotIndex}`;
-    if (usedQuestions[key]) return;
+  const activeQuestion = useMemo(
+    () => activeQuestionOf({ drawn: game.drawn, activeSlot: game.activeSlot }),
+    [game.drawn, game.activeSlot],
+  );
 
-    const question = (drawn[category] || [])[slotIndex];
-    if (!question) return;
+  const { phase, turn, scores, powerUps, activePowerUp, teamNames } = game;
+  // in a room only the team whose turn it is may touch the board
+  const canAct = !inRoom || turn === mySide;
 
-    setActiveQuestion({
-      ...question,
-      q: question.question,
-      a: question.answer,
-      imageUrl: question.image_url,
-      category,
-      multiplier: question.multiplier,
-      slotKey: key,
-    });
+  const leaveRoom = () => {
+    room.leave();
+    const fresh = initialGame();
+    gameRef.current = fresh;
+    setGame(fresh);
+    setQuestions({});
+    setQuestionsError(null);
   };
 
-  const handleUsePowerUp = (type) => {
-    if (!powerUps[turn][type]) return;
-    if (type === 'x2' && activeQuestion) return;
-    setActivePowerUp(type);
-  };
+  const openQuestion = (category, slotIndex) => dispatch({ type: 'open', category, slotIndex });
+  const handleUsePowerUp = (type) => { if (type === 'x2') dispatch({ type: 'armX2' }); };
 
-  const powerUpConsumedRef = useRef(false);
-
-  const consumePowerUp = (type) => {
-    if (powerUpConsumedRef.current) return;
-    powerUpConsumedRef.current = true;
-    setPowerUps((prev) => ({
-      ...prev,
-      [turn]: { ...prev[turn], [type]: false },
-    }));
-  };
-
+  // Points are shown to the player right away, so they are worked out here and then saved by the reducer.
   const awardPoints = (basePoints) => {
-    setQuestionResolved(true);
-    let pts = basePoints;
-
-    // ×2 is always spent once the question is answered: right answer = double points,
-    // wrong answer or pass = 0 and the power-up is burned.
-    if (activePowerUp === 'x2') {
-      pts = basePoints * 2;
-      consumePowerUp('x2');
-    }
-
-    setScores((prev) => {
-      const next = [...prev];
-      next[turn] += pts;
-      return next;
-    });
-
-    const category = activeQuestion?.category;
-    if (category) {
-      setScoreBreakdown((prev) => ({
-        ...prev,
-        [turn]: { ...prev[turn], [category]: (prev[turn][category] || 0) + pts },
-      }));
-    }
+    const pts = pointsFor(gameRef.current, basePoints);
+    dispatch({ type: 'award', base: basePoints });
     return pts;
   };
+  const markResolved = () => dispatch({ type: 'resolved' });
+  const finishQuestion = () => dispatch({ type: 'finish' });
+  const resetGame = () => dispatch({ type: 'reset', phase: inRoom ? 'coinflip' : 'landing' });
 
-  const markResolved = () => setQuestionResolved(true);
-
-  const finishQuestion = () => {
-    if (questionResolved) {
-      setUsedQuestions((prev) => ({ ...prev, [activeQuestion.slotKey]: true }));
-      setActivePowerUp(null);
-      setTurn((t) => (t === 0 ? 1 : 0));
+  // ---- 2-player room screens ------------------------------------------------
+  if (inRoom) {
+    if (!room.view) {
+      return <RoomStatusScreen sharedStyle={sharedStyle} message="Συνδέομαι στο δωμάτιο…" onLeave={leaveRoom} />;
     }
-    setActiveQuestion(null);
-    setQuestionResolved(false);
-    powerUpConsumedRef.current = false;
-  };
+    if (phase === 'lobby' || !room.view.joined[1]) {
+      return <LobbyScreen sharedStyle={sharedStyle} code={room.conn.code} teamName={teamNames[0]} onLeave={leaveRoom} />;
+    }
+  }
 
-  const resetGame = () => {
-    setScores([0, 0]);
-    setScoreBreakdown({ 0: {}, 1: {} });
-    setUsedQuestions({});
-    setTurn(0);
-    setPowerUps({ 0: { x2: true }, 1: { x2: true } });
-    setActivePowerUp(null);
-    setActiveQuestion(null);
-    setQuestionResolved(false);
-    powerUpConsumedRef.current = false;
-    setWinnerIdx(null);
-    setActiveCategories(null);
-    setQuestions({});
-    setDrawn({});
-    setQuestionsError(null);
-    setPhase('landing');
-  };
-
-  const startGame = (startIdx) => {
-  setTurn(startIdx);
-  setPhase('play');
-  };
-  
   if (phase === 'landing') {
-    return <LandingPage sharedStyle={sharedStyle} teamNames={teamNames} onStart={(names) => { setTeamNames(names); setPhase('coinflip'); }} />;
+    return (
+      <LandingPage
+        sharedStyle={sharedStyle}
+        teamNames={teamNames}
+        onStart={(names) => { dispatch({ type: 'setNames', names }); dispatch({ type: 'goto', phase: 'coinflip' }); }}
+        onCreate={room.create}
+        onJoin={room.join}
+        roomBusy={room.busy}
+        roomError={room.error && ['create', 'join', 'expired'].includes(room.error.kind) ? room.error.message : null}
+        prefillCode={prefillCode}
+      />
+    );
   }
   if (phase === 'coinflip') {
+    if (inRoom) {
+      return (
+        <RoomCoinFlip
+          sharedStyle={sharedStyle}
+          teamNames={teamNames}
+          side={mySide}
+          coin={room.view.coin}
+          canContinue={game.actor === mySide}
+          onGuess={room.guess}
+          onContinue={() => dispatch({ type: 'coinComplete', winner: game.winnerIdx ?? 0 })}
+        />
+      );
+    }
     return (
       <CoinFlip
         sharedStyle={sharedStyle}
         teamNames={teamNames}
-        onComplete={(idx) => {
-          setWinnerIdx(idx);
-          setPhase('draft');
-          loadQuestions();
-        }}
+        onComplete={(idx) => dispatch({ type: 'coinComplete', winner: idx })}
       />
     );
   }
 
   if (phase === 'draft') {
-    const first = winnerIdx ?? 0;
+    const first = game.winnerIdx ?? 0;
     return (
       <CategoryDraft
         sharedStyle={sharedStyle}
         teamNames={teamNames}
         firstPicker={first}
+        picks={game.picks}
+        canAct={!inRoom || game.actor === mySide}
+        onPick={(name) => dispatch({ type: 'pick', name })}
         categories={ALL_CATEGORIES}
         questions={questions}
         loading={questionsLoading}
@@ -271,11 +263,10 @@ export default function FootballTrivia() {
         onRetry={loadQuestions}
         onComplete={(picked) => {
           // Draw the 16 questions now, so the chips can show each question's own value and the
-          // points up for grabs add up to an even number.
-          const { drawn: drawnQuestions } = drawQuestions(questions, picked.map((c) => c.name));
-          setDrawn(drawnQuestions);
-          setActiveCategories(picked);
-          startGame(first);
+          // points up for grabs add up to an even number. In a room only one phone draws; both see the result.
+          const names = picked.map((c) => c.name);
+          const { drawn: drawnQuestions } = drawQuestions(questions, names);
+          dispatch({ type: 'draftComplete', drawn: drawnQuestions, names });
         }}
       />
     );
@@ -283,10 +274,18 @@ export default function FootballTrivia() {
 
   if (phase === 'finished') {
     const winnerIdx = scores[0] === scores[1] ? null : (scores[0] > scores[1] ? 0 : 1);
-    return <FinishedScreen sharedStyle={sharedStyle} teamNames={teamNames} scores={scores} breakdown={scoreBreakdown} winnerIdx={winnerIdx} onNewGame={resetGame} categories={activeCategories || []}/>;
+    const finishedCategories = (game.activeCategoryNames || []).map((n) => ALL_CATEGORIES.find((c) => c.name === n)).filter(Boolean);
+    return <FinishedScreen sharedStyle={sharedStyle} teamNames={teamNames} scores={scores} breakdown={game.scoreBreakdown} winnerIdx={winnerIdx} onNewGame={resetGame} categories={finishedCategories}/>;
   }
 
   // PLAY PHASE
+  const playCategories = (game.activeCategoryNames || []).map((n) => ALL_CATEGORIES.find((c) => c.name === n)).filter(Boolean);
+  const opponentAway = inRoom && room.view.present && room.view.present[mySide === 0 ? 1 : 0] === false;
+  const roomNotice = !inRoom ? null
+    : room.error && (room.error.kind === 'offline' || room.error.kind === 'write') ? room.error.message
+    : opponentAway ? 'Ο αντίπαλος αποσυνδέθηκε. Περιμένουμε να επιστρέψει…'
+    : null;
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50 to-orange-50 px-3 pb-6 safe-bottom" style={{ fontFamily: "'Patrick Hand', cursive" }}>
       <style>{sharedStyle}</style>
@@ -303,11 +302,12 @@ export default function FootballTrivia() {
             Σειρά: {teamNames[turn]}
           </p>
         </div>
+        <RoomNotice>{roomNotice}</RoomNotice>
 
         {/* Category grid — 2 cols, bigger tap targets */}
         <div className="grid grid-cols-2 gap-2 mb-4">
-         {(activeCategories || []).map((cat) => (
-            <CategoryCard key={cat.name} category={cat} slots={drawn[cat.name] || []} usedQuestions={usedQuestions} onPick={openQuestion} />
+          {playCategories.map((cat) => (
+            <CategoryCard key={cat.name} category={cat} slots={game.drawn[cat.name] || []} usedQuestions={game.usedQuestions} onPick={openQuestion} locked={!canAct} />
           ))}
         </div>
 
@@ -316,24 +316,26 @@ export default function FootballTrivia() {
           <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center mb-3">
             <TeamPanel
               color="red" name={teamNames[0]} value={scores[0]}
-              onChange={(v) => setScores([v, scores[1]])}
+              onChange={(v) => dispatch({ type: 'setScore', team: 0, value: v })}
               active={turn === 0} powerUps={powerUps[0]}
               activePowerUp={turn === 0 ? activePowerUp : null}
               onArmX2={() => turn === 0 && handleUsePowerUp('x2')}
-              onDisarmX2={() => turn === 0 && setActivePowerUp(null)}
-              disabled={!!activeQuestion}
+              onDisarmX2={() => turn === 0 && dispatch({ type: 'disarmX2' })}
+              disabled={!!activeQuestion || !canAct}
+              readOnly={!canAct}
             />
             <div className="bg-white border-2 border-stone-800 rounded-xl py-1.5 px-3 w-fit">
               <h2 className="handwritten text-2xl text-stone-800 font-bold">Score</h2>
             </div>
             <TeamPanel
               color="blue" name={teamNames[1]} value={scores[1]}
-              onChange={(v) => setScores([scores[0], v])}
+              onChange={(v) => dispatch({ type: 'setScore', team: 1, value: v })}
               active={turn === 1} powerUps={powerUps[1]}
               activePowerUp={turn === 1 ? activePowerUp : null}
               onArmX2={() => turn === 1 && handleUsePowerUp('x2')}
-              onDisarmX2={() => turn === 1 && setActivePowerUp(null)}
-              disabled={!!activeQuestion}
+              onDisarmX2={() => turn === 1 && dispatch({ type: 'disarmX2' })}
+              disabled={!!activeQuestion || !canAct}
+              readOnly={!canAct}
             />
           </div>
           {activePowerUp === 'x2' && !activeQuestion && (
@@ -346,14 +348,14 @@ export default function FootballTrivia() {
         </div>
 
         <button
-          onClick={resetGame}
+          onClick={inRoom ? leaveRoom : resetGame}
           className="mt-4 mx-auto flex items-center gap-2 bg-stone-800 text-white py-2.5 px-5 rounded-full body-font text-base hover:bg-stone-700 active:bg-stone-900 transition min-h-[44px]"
         >
-          <RotateCcw size={16} /> Νέο παιχνίδι
+          <RotateCcw size={16} /> {inRoom ? 'Έξοδος από το δωμάτιο' : 'Νέο παιχνίδι'}
         </button>
       </div>
 
-      {activeQuestion && (
+      {activeQuestion && canAct && (
         <QuestionModal
           question={activeQuestion}
           onFinish={finishQuestion}
@@ -365,6 +367,14 @@ export default function FootballTrivia() {
           turn={turn}
         />
       )}
+      {activeQuestion && !canAct && (
+        <WatchingQuestion
+          question={activeQuestion}
+          playerName={teamNames[turn]}
+          resolved={game.questionResolved}
+          result={game.lastResult}
+        />
+      )}
     </div>
   );
 }
@@ -372,7 +382,7 @@ export default function FootballTrivia() {
 // ============================================================================
 // CATEGORY CARD — bigger chips for touch
 // ============================================================================
-function CategoryCard({ category, slots, usedQuestions, onPick }) {
+function CategoryCard({ category, slots, usedQuestions, onPick, locked = false }) {
   const hasQuestions = slots.length > 0;
   return (
     <div className="rounded-xl overflow-hidden card-shadow" style={{ backgroundColor: category.bg }}>
@@ -388,10 +398,10 @@ function CategoryCard({ category, slots, usedQuestions, onPick }) {
             <button
               key={idx}
               onClick={() => onPick(category.name, idx)}
-              disabled={used || !hasQuestions}
+              disabled={used || !hasQuestions || locked}
               title={!hasQuestions ? 'Ερωτήσεις μη διαθέσιμες' : undefined}
               className={`w-14 h-14 rounded-full bg-white body-font text-lg font-bold text-stone-800 chip-shadow transition ${
-                used || !hasQuestions ? 'opacity-30 cursor-not-allowed' : 'active:scale-95'
+                used || !hasQuestions ? 'opacity-30 cursor-not-allowed' : locked ? 'cursor-default' : 'active:scale-95'
               }`}
             >
               {used ? '—' : `x${slot.multiplier}`}
@@ -406,7 +416,7 @@ function CategoryCard({ category, slots, usedQuestions, onPick }) {
 // ============================================================================
 // TEAM PANEL — compact but touch-friendly
 // ============================================================================
-function TeamPanel({ color, name, value, onChange, active, powerUps, activePowerUp, onArmX2, onDisarmX2, disabled }) {
+function TeamPanel({ color, name, value, onChange, active, powerUps, activePowerUp, onArmX2, onDisarmX2, disabled, readOnly = false }) {
   const borderColor = color === 'red' ? 'border-red-600' : 'border-blue-700';
   const textColor = color === 'red' ? 'text-red-600' : 'text-blue-700';
   const bgAccent = color === 'red' ? 'bg-red-50' : 'bg-blue-50';
@@ -421,14 +431,16 @@ function TeamPanel({ color, name, value, onChange, active, powerUps, activePower
       <div className="flex items-center justify-between mb-2">
         <button
           onClick={() => onChange(Math.max(0, value - 1))}
-          className={`${textColor} hover:bg-white/50 active:bg-white/70 rounded-full p-2 min-w-[36px] min-h-[36px] flex items-center justify-center`}
+          disabled={readOnly}
+          className={`${textColor} hover:bg-white/50 active:bg-white/70 rounded-full p-2 min-w-[36px] min-h-[36px] flex items-center justify-center disabled:opacity-40`}
         >
           <Minus size={16} />
         </button>
         <span className={`handwritten text-4xl font-bold ${textColor}`}>{value}</span>
         <button
           onClick={() => onChange(value + 1)}
-          className={`${textColor} hover:bg-white/50 active:bg-white/70 rounded-full p-2 min-w-[36px] min-h-[36px] flex items-center justify-center`}
+          disabled={readOnly}
+          className={`${textColor} hover:bg-white/50 active:bg-white/70 rounded-full p-2 min-w-[36px] min-h-[36px] flex items-center justify-center disabled:opacity-40`}
         >
           <Plus size={16} />
         </button>
@@ -1148,8 +1160,12 @@ function HigherLowerQuestion({ question, onAward, onSkip, multiplier }) {
 // ============================================================================
 // LANDING PAGE
 // ============================================================================
-function LandingPage({ sharedStyle, teamNames, onStart }) {
+function LandingPage({ sharedStyle, teamNames, onStart, onCreate, onJoin, roomBusy = false, roomError = null, prefillCode = '' }) {
   const [names, setNames] = useState([...teamNames]);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [code, setCode] = useState('');
+  const showJoin = joinOpen || !!prefillCode;
+  const joinCode = code || prefillCode;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50 to-orange-50 px-4 flex flex-col items-center justify-center safe-bottom" style={{ fontFamily: "'Patrick Hand', cursive" }}>
@@ -1195,6 +1211,46 @@ function LandingPage({ sharedStyle, teamNames, onStart }) {
         >
           Ας παίξουμε! 🎮
         </button>
+
+        {/* Two phones: create a room and share the code, or join one with a code */}
+        <div className="mt-4 space-y-2">
+          <p className="body-font text-stone-500 text-sm">Ή παίξτε ο καθένας από το κινητό του</p>
+          <button
+            onClick={() => onCreate(names[0].trim())}
+            disabled={roomBusy}
+            className="body-font w-full bg-white border-2 border-stone-800 text-stone-800 py-3 rounded-xl text-lg font-bold active:bg-stone-100 disabled:opacity-50 transition min-h-[52px]"
+          >
+            Δημιουργία παιχνιδιού
+          </button>
+          {!showJoin ? (
+            <button
+              onClick={() => setJoinOpen(true)}
+              className="body-font w-full bg-white border-2 border-stone-300 text-stone-600 py-3 rounded-xl text-lg active:bg-stone-100 transition min-h-[52px]"
+            >
+              Μπαίνω με κωδικό
+            </button>
+          ) : (
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={joinCode}
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))}
+                placeholder="ΚΩΔΙΚΟΣ"
+                autoCapitalize="characters"
+                aria-label="Κωδικός δωματίου"
+                className="body-font flex-1 min-w-0 border-2 border-stone-800 rounded-xl px-3 py-3 text-lg text-center tracking-widest uppercase focus:outline-none focus:ring-4 focus:ring-amber-300 min-h-[52px]"
+              />
+              <button
+                onClick={() => onJoin(joinCode, names[1].trim())}
+                disabled={roomBusy || joinCode.length !== 4}
+                className="body-font bg-stone-800 text-white px-5 rounded-xl text-lg font-bold active:bg-stone-700 disabled:opacity-40 transition min-h-[52px]"
+              >
+                Μπες
+              </button>
+            </div>
+          )}
+          {roomError && <p className="body-font text-red-600 text-sm">{roomError}</p>}
+        </div>
       </div>
     </div>
   );
@@ -1375,8 +1431,8 @@ function CoinFlip({ sharedStyle, teamNames, onComplete }) {
 // CATEGORY DRAFT — winner of the coin flip picks first, then teams alternate
 // until DRAFT_SIZE categories are chosen. Tap a category, then confirm.
 // ============================================================================
-function CategoryDraft({ sharedStyle, teamNames, firstPicker, categories, questions, loading, error, onRetry, onComplete }) {
-  const [picks, setPicks] = useState([]);       // [{ name, team }]
+function CategoryDraft({ sharedStyle, teamNames, firstPicker, picks, canAct = true, onPick, categories, questions, loading, error, onRetry, onComplete }) {
+  // picks: [{ name, team }] comes from the game state, so both phones of a room see the same draft
   const [selected, setSelected] = useState(null);
 
   const loaded = !loading && !error && Object.keys(questions).length > 0;
@@ -1392,8 +1448,8 @@ function CategoryDraft({ sharedStyle, teamNames, firstPicker, categories, questi
   const teamBorder = (team) => (team === 0 ? '#dc2626' : '#1d4ed8');
 
   const confirmPick = () => {
-    if (!selected || full) return;
-    setPicks((prev) => [...prev, { name: selected, team: currentTeam }]);
+    if (!selected || full || !canAct) return;
+    onPick(selected);
     setSelected(null);
   };
 
@@ -1437,7 +1493,7 @@ function CategoryDraft({ sharedStyle, teamNames, firstPicker, categories, questi
             const pick = picks.find((p) => p.name === cat.name);
             const available = isAvailable(cat);
             const isSel = selected === cat.name;
-            const disabled = !!pick || !available || full;
+            const disabled = !!pick || !available || full || !canAct;
             return (
               <button
                 key={cat.name}
@@ -1449,7 +1505,7 @@ function CategoryDraft({ sharedStyle, teamNames, firstPicker, categories, questi
                   color: cat.textColor,
                   borderColor: pick ? teamBorder(pick.team) : isSel ? '#1c1917' : 'transparent',
                   opacity: pick ? 0.85 : !available ? 0.3 : isSel ? 1 : 0.7,
-                  cursor: disabled ? 'not-allowed' : 'pointer',
+                  cursor: disabled ? (canAct ? 'not-allowed' : 'default') : 'pointer',
                 }}
               >
                 <span>{cat.name}</span>
@@ -1460,7 +1516,7 @@ function CategoryDraft({ sharedStyle, teamNames, firstPicker, categories, questi
           })}
         </div>
 
-        {!canStart && (
+        {!canStart && canAct && (
           <button
             disabled={!selected}
             onClick={confirmPick}
@@ -1470,7 +1526,11 @@ function CategoryDraft({ sharedStyle, teamNames, firstPicker, categories, questi
           </button>
         )}
 
-        {canStart && (
+        {!canAct && (
+          <p className="body-font text-center text-stone-500 animate-pulse">Περιμένουμε τον/την {teamNames[currentTeam]}…</p>
+        )}
+
+        {canStart && canAct && (
           <button
             onClick={start}
             className="w-full bg-green-600 text-white py-4 rounded-xl font-bold body-font text-lg active:bg-green-700 min-h-[56px]"
