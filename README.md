@@ -68,15 +68,15 @@ Keep a mix of values in the sheets. The even-total rule needs some questions wit
 | Retro Transfers | `period`, `year`, `from`, `to`, `player`, `multiplier` | shown as "period year", then "from ▶ to"; `player` is the answer |
 | Higher/Lower | `subject`, `values`, `answer`, `multiplier` | `values` = two options split by `&`, `\|` or `vs`; `answer` must be **exactly** the option with the higher value (the "higher" one, always) |
 | Club Combo | `question`, `answer`, `multiplier` | `question` is the full question as it should be shown, e.g. `Ποιος ποδοσφαιριστής έχει αγωνιστεί σε Άρσεναλ και Ρόμα;`; `answer` is the list of players who played for both, separated by `\|`. Any one of them is correct, and after a wrong answer or a pass all of them are shown |
-| Guess the Score | `question`, `answer`, `scorers` | `question` = the match; `answer` = score in the same order as the teams, e.g. `4-0`; `scorers` = one name per scorer separated by `\|` (empty for 0-0) |
+| Guess the Score | `question`, `answer`, `scorers` | `question` = the match; `answer` = score in the same order as the teams, e.g. `4-0`; `scorers` = the different scorers separated by `\|`, each name once even if he scored twice (empty for 0-0) |
 
 ### Guess the Score scoring
 
 - Correct score → **1 point**
-- Correct score **and** all scorers (none missing, none extra) → **2 points**
+- Correct score **and** all the different scorers (none missing, none extra) → **2 points**
 - Wrong score → 0 (scorers are not checked)
 
-Scorers are typed in one field, separated by commas. Spelling, Greek/Latin and nicknames are handled by the same matching as other categories.
+Only different scorers count: a player who scores a hat-trick is one name, in the sheet and in the answer. The player types the scorers in one field, separated by commas (or `/`, `;`, `και`). Spelling, Greek/Latin and nicknames are handled by the same matching as other categories.
 
 ## Project Structure
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Beer, Check, X, RotateCcw, Sparkles, Minus, Plus, Trophy } from 'lucide-react';
 import { normalize } from '../lib/normalize';
-import { sameScore, splitNames } from '../lib/score';
+import { sameScore, splitNames, uniqueNames } from '../lib/score';
 import { drawQuestions } from '../lib/draw';
 // ============================================================================
 // CATEGORY CONFIG
@@ -1493,7 +1493,10 @@ function CategoryDraft({ sharedStyle, teamNames, firstPicker, categories, questi
 //   correct score            → 1 point
 //   correct score + scorers  → 2 points   (all scorers named, none extra)
 // ============================================================================
-async function checkScorers(expected, given, matchLabel) {
+async function checkScorers(expectedNames, givenNames, matchLabel) {
+  // only different scorers count: a hat-trick is one name
+  const expected = uniqueNames(expectedNames);
+  const given = uniqueNames(givenNames);
   if (given.length !== expected.length) return false;
   const remaining = [...expected];
   for (const name of given) {
@@ -1530,7 +1533,7 @@ function GuessTheScoreQuestion({ question, onFinish, onAward, activePowerUp }) {
   const scoreRef = useRef(null);
   const scorersRef = useRef(null);
 
-  const expected = (question.scorers || '').split('|').map((x) => x.trim()).filter(Boolean);
+  const expected = uniqueNames((question.scorers || '').split('|').map((x) => x.trim()).filter(Boolean));
 
   useEffect(() => {
     if (!result && !activePowerUp && scoreRef.current) {
