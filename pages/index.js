@@ -859,6 +859,10 @@ function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowe
 // ============================================================================
 function Top5Question({ question, multiplier, onAward, onFinish }) {
   const answers = (question.answer || '').split('|').map(a => a.trim());
+  // A position can hold several names separated by "/" (e.g. a tie for 5th): any of them counts.
+  const altsOf = (a) => a.split('/').map((x) => x.trim()).filter(Boolean);
+  const slotMatches = (a, normText) => altsOf(a).some((x) => normalize(x) === normText);
+  const slotLabel = (a) => altsOf(a).join(' / ');
   const [revealed, setRevealed] = useState([]);
   const [wrongAnswers, setWrongAnswers] = useState([]);
   const [input, setInput] = useState('');
@@ -875,7 +879,7 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
     const normInput = normalize(input);
 
     const matchIdx = answers.findIndex(
-      (a, i) => !revealed.includes(i) && normalize(a) === normInput
+      (a, i) => !revealed.includes(i) && slotMatches(a, normInput)
     );
 
     if (matchIdx !== -1) {
@@ -888,7 +892,7 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
       return;
     }
 
-    const remaining = answers.filter((_, i) => !revealed.includes(i)).join('|');
+    const remaining = answers.filter((_, i) => !revealed.includes(i)).flatMap(altsOf).join('|');
     try {
       const res = await fetch('/api/verify', {
         method: 'POST',
@@ -905,11 +909,11 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
       if (data.correct) {
         const canonical = data.canonical || '';
         let idxToReveal = answers.findIndex(
-          (a, i) => !revealed.includes(i) && normalize(a) === normalize(canonical)
+          (a, i) => !revealed.includes(i) && slotMatches(a, normalize(canonical))
         );
         if (idxToReveal === -1) {
           idxToReveal = answers.findIndex(
-            (a, i) => !revealed.includes(i) && normalize(a) === normInput
+            (a, i) => !revealed.includes(i) && slotMatches(a, normInput)
           );
         }
         if (idxToReveal === -1) {
@@ -964,7 +968,7 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
               {i + 1}
             </span>
             <span className="handwritten text-xl text-white font-bold">
-              {revealed.includes(i) ? ans : '—'}
+              {revealed.includes(i) ? slotLabel(ans) : '—'}
             </span>
           </div>
         ))}
@@ -1033,7 +1037,7 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
             <>
               <p className="body-font text-center text-xs text-stone-500">Οι υπόλοιπες:</p>
               {answers.map((ans, i) => !revealed.includes(i) && (
-                <div key={i} className="bg-stone-200 text-stone-600 rounded-lg p-2 text-center body-font text-sm">{ans}</div>
+                <div key={i} className="bg-stone-200 text-stone-600 rounded-lg p-2 text-center body-font text-sm">{slotLabel(ans)}</div>
               ))}
             </>
           )}
