@@ -21,7 +21,7 @@ Besides the one-phone game, two people can play from their own phones:
 1. One player taps **Δημιουργία παιχνιδιού** and gets a 4-letter code and a link (`/?room=CODE`). They are the red team.
 2. The other opens the link or taps **Μπαίνω με κωδικό** and types the code. They are the blue team.
 3. Both phones show the same game. The coin-flip guesses are hidden until both teams have locked. Only the team whose turn it is can pick a category, open a question, answer, pass or arm ×2. The other phone watches the same question with no answer box and sees the result.
-4. Refreshing or closing a tab returns to the same room (the code and a secret token are kept in the browser). A room closes 2 hours after it was created, whatever happens in it (a game takes 30-45 minutes); after that the phones show that the room has expired and a new room is needed. If the opponent's phone goes away a notice is shown and the game waits for them.
+4. Refreshing or closing a tab returns to the same room (the code and a secret token are kept in the browser). A room stays open while the game is played (every move keeps it open for another 2 hours of silence) and **closes 15 minutes after the game ends**, long enough for both phones to see the result. A new game means a new room. If the opponent's phone goes away a notice is shown and the game waits for them.
 
 Rooms are stored in Redis (Upstash, via the Vercel KV integration). Without those env vars the server keeps rooms in memory, which is fine for `npm run dev` but not for Vercel (every request can land on a different instance).
 
