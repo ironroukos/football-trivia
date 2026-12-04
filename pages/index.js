@@ -137,6 +137,16 @@ export default function FootballTrivia() {
   };
 
   const room = useRoom({
+    // the room closed (nobody moved for 2 hours, or the game ended long ago): a finished game keeps its
+    // result on screen, anything else goes back to the start
+    onExpired: () => {
+      if (gameRef.current.phase === 'finished') return;
+      const fresh = initialGame();
+      gameRef.current = fresh;
+      setGame(fresh);
+      setQuestions({});
+      setQuestionsError(null);
+    },
     onRemote: (state) => {
       const prev = gameRef.current;
       gameRef.current = state;
@@ -148,10 +158,10 @@ export default function FootballTrivia() {
   const mySide = room.conn ? room.conn.side : null;
 
   // Every change goes through here. In a room, a phone that is not the actor is ignored
-  // (the server refuses it as well); the one exception is starting a new game after the end.
+  // (the server refuses it as well).
   const dispatch = (action) => {
     const prev = gameRef.current;
-    if (inRoom && !(prev.actor === mySide || (prev.phase === 'finished' && action.type === 'reset'))) return prev;
+    if (inRoom && prev.actor !== mySide) return prev;
     const next = gameReducer(prev, action);
     if (next === prev) return prev;
     gameRef.current = next;
@@ -197,7 +207,8 @@ export default function FootballTrivia() {
   };
   const markResolved = () => dispatch({ type: 'resolved' });
   const finishQuestion = () => dispatch({ type: 'finish' });
-  const resetGame = () => dispatch({ type: 'reset', phase: inRoom ? 'coinflip' : 'landing' });
+  // A finished room is closed, so a new game in a room means leaving it and creating a new one.
+  const resetGame = () => (inRoom ? leaveRoom() : dispatch({ type: 'reset', phase: 'landing' }));
 
   // ---- 2-player room screens ------------------------------------------------
   if (inRoom) {
