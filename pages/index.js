@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Beer, Check, X, RotateCcw, Sparkles, Minus, Plus, Trophy } from 'lucide-react';
+import { Beer, Check, X, RotateCcw, Sparkles, Trophy } from 'lucide-react';
 import { normalize } from '../lib/normalize';
 import { sameScore, splitNames, uniqueNames } from '../lib/score';
 import { drawQuestions } from '../lib/draw';
 import { initialGame, gameReducer, activeQuestionOf, pointsFor, DRAFT_SIZE } from '../lib/gameState';
 import { useRoom } from '../lib/useRoom';
-import { RoomStatusScreen, LobbyScreen, RoomCoinFlip, WatchingQuestion, RoomNotice } from '../components/RoomScreens';
+import { RoomStatusScreen, LobbyScreen, RoomCoinFlip, RoomNotice } from '../components/RoomScreens';
 // ============================================================================
 // CATEGORY CONFIG
 // ============================================================================
@@ -326,26 +326,22 @@ export default function FootballTrivia() {
           <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-center mb-3">
             <TeamPanel
               color="red" name={teamNames[0]} value={scores[0]}
-              onChange={(v) => dispatch({ type: 'setScore', team: 0, value: v })}
               active={turn === 0} powerUps={powerUps[0]}
               activePowerUp={turn === 0 ? activePowerUp : null}
               onArmX2={() => turn === 0 && handleUsePowerUp('x2')}
               onDisarmX2={() => turn === 0 && dispatch({ type: 'disarmX2' })}
               disabled={!!activeQuestion || !canAct}
-              readOnly={!canAct}
             />
             <div className="bg-white border-2 border-stone-800 rounded-xl py-1.5 px-3 w-fit">
               <h2 className="handwritten text-2xl text-stone-800 font-bold">Score</h2>
             </div>
             <TeamPanel
               color="blue" name={teamNames[1]} value={scores[1]}
-              onChange={(v) => dispatch({ type: 'setScore', team: 1, value: v })}
               active={turn === 1} powerUps={powerUps[1]}
               activePowerUp={turn === 1 ? activePowerUp : null}
               onArmX2={() => turn === 1 && handleUsePowerUp('x2')}
               onDisarmX2={() => turn === 1 && dispatch({ type: 'disarmX2' })}
               disabled={!!activeQuestion || !canAct}
-              readOnly={!canAct}
             />
           </div>
           {activePowerUp === 'x2' && !activeQuestion && (
@@ -365,7 +361,7 @@ export default function FootballTrivia() {
         </button>
       </div>
 
-      {activeQuestion && canAct && (
+      {activeQuestion && (
         <QuestionModal
           question={activeQuestion}
           onFinish={finishQuestion}
@@ -375,18 +371,27 @@ export default function FootballTrivia() {
           onUsePowerUp={handleUsePowerUp}
           availablePowerUps={powerUps[turn]}
           turn={turn}
-        />
-      )}
-      {activeQuestion && !canAct && (
-        <WatchingQuestion
-          question={activeQuestion}
-          playerName={teamNames[turn]}
-          resolved={game.questionResolved}
-          result={game.lastResult}
+          readOnly={!canAct}
+          view={game.qView}
+          onView={inRoom ? (v) => dispatch({ type: 'view', view: v }) : undefined}
         />
       )}
     </div>
   );
+}
+
+// ============================================================================
+// MIRRORED QUESTION STATE
+// The phone that plays keeps its question state locally and copies it into the shared game state
+// (`qView`) on every change; the waiting phone renders the very same components from that copy.
+// ============================================================================
+function useMirror(readOnly, onView, state) {
+  const first = useRef(true);
+  const json = JSON.stringify(state);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (!readOnly && onView) onView(JSON.parse(json));
+  }, [json]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 // ============================================================================
@@ -426,7 +431,7 @@ function CategoryCard({ category, slots, usedQuestions, onPick, locked = false }
 // ============================================================================
 // TEAM PANEL — compact but touch-friendly
 // ============================================================================
-function TeamPanel({ color, name, value, onChange, active, powerUps, activePowerUp, onArmX2, onDisarmX2, disabled, readOnly = false }) {
+function TeamPanel({ color, name, value, active, powerUps, activePowerUp, onArmX2, onDisarmX2, disabled }) {
   const borderColor = color === 'red' ? 'border-red-600' : 'border-blue-700';
   const textColor = color === 'red' ? 'text-red-600' : 'text-blue-700';
   const bgAccent = color === 'red' ? 'bg-red-50' : 'bg-blue-50';
@@ -438,22 +443,8 @@ function TeamPanel({ color, name, value, onChange, active, powerUps, activePower
       {name && (
         <div className={`text-center body-font font-bold text-xs mb-1 truncate ${textColor}`}>{name}</div>
       )}
-      <div className="flex items-center justify-between mb-2">
-        <button
-          onClick={() => onChange(Math.max(0, value - 1))}
-          disabled={readOnly}
-          className={`${textColor} hover:bg-white/50 active:bg-white/70 rounded-full p-2 min-w-[36px] min-h-[36px] flex items-center justify-center disabled:opacity-40`}
-        >
-          <Minus size={16} />
-        </button>
+      <div className="flex items-center justify-center mb-2">
         <span className={`handwritten text-4xl font-bold ${textColor}`}>{value}</span>
-        <button
-          onClick={() => onChange(value + 1)}
-          disabled={readOnly}
-          className={`${textColor} hover:bg-white/50 active:bg-white/70 rounded-full p-2 min-w-[36px] min-h-[36px] flex items-center justify-center disabled:opacity-40`}
-        >
-          <Plus size={16} />
-        </button>
       </div>
       <div className="flex gap-1 justify-center">
         <button
@@ -520,13 +511,13 @@ function BreakdownModal({ breakdown, totals, teamNames = ['RED', 'BLUE'], catego
 // ============================================================================
 // QUESTION MODAL — full-screen on mobile, proper keyboard handling
 // ============================================================================
-function QuestionModal({ question, onFinish, onAward, onResolved, activePowerUp, onUsePowerUp, availablePowerUps, turn }) {
+function QuestionModal({ question, onFinish, onAward, onResolved, activePowerUp, onUsePowerUp, availablePowerUps, turn, readOnly = false, view = null, onView }) {
   const displayMultiplier = activePowerUp === 'x2'
     ? question.multiplier * 2
     : question.multiplier;
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-end sm:items-center justify-center z-50 backdrop-blur-sm">
+    <div className="fixed inset-0 bg-black/70 flex items-end sm:items-center justify-center z-50 backdrop-blur-sm" data-testid={readOnly ? 'watching-question' : 'question-modal'}>
       <div className="bg-gradient-to-b from-amber-50 to-orange-50 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[95vh] flex flex-col border-t-4 sm:border-4 border-stone-800 safe-bottom">
         {/* Fixed header */}
         <div className="flex justify-between items-start p-4 pb-2 flex-shrink-0">
@@ -537,16 +528,18 @@ function QuestionModal({ question, onFinish, onAward, onResolved, activePowerUp,
               {activePowerUp === 'x2' && <span className="text-amber-500"> (×2!)</span>}
             </div>
           </div>
-          <button onClick={onFinish} className="text-stone-500 hover:text-stone-800 min-w-[44px] min-h-[44px] flex items-center justify-center">
-            <X size={24} />
-          </button>
+          {!readOnly && (
+            <button onClick={onFinish} className="text-stone-500 hover:text-stone-800 min-w-[44px] min-h-[44px] flex items-center justify-center">
+              <X size={24} />
+            </button>
+          )}
         </div>
 
         {/* Scrollable content */}
         <div className="flex-1 overflow-y-auto modal-scroll px-4 pb-4">
           {(() => {
             const props = {
-              question, onFinish, onAward, onResolved, activePowerUp,
+              question, onFinish, onAward, onResolved, activePowerUp, readOnly, view, onView,
               multiplier: question.multiplier,
               onSkip: onFinish,
             };
@@ -570,10 +563,12 @@ function QuestionModal({ question, onFinish, onAward, onResolved, activePowerUp,
 // ============================================================================
 // SHARED ANSWER INPUT — mobile keyboard aware
 // ============================================================================
-function AnswerInput({ question, onFinish, onAward, onResolved, activePowerUp }) {
+function AnswerInput({ question, onFinish, onAward, onResolved, activePowerUp, readOnly, view, onView }) {
   const [userAnswer, setUserAnswer] = useState('');
   const [verifying, setVerifying] = useState(false);
-  const [result, setResult] = useState(null);
+  const [localResult, setResult] = useState(null);
+  const result = readOnly ? (view?.result || null) : localResult;
+  useMirror(readOnly, onView, { result: localResult });
   const inputRef = useRef(null);
 
   // Delay focus to avoid iOS keyboard jump
@@ -623,12 +618,16 @@ function AnswerInput({ question, onFinish, onAward, onResolved, activePowerUp })
           <p className="body-font text-stone-600 text-sm mb-1">Σωστή: <strong>{result.canonical}</strong></p>
         )}
         {result.note && <p className="body-font text-stone-700 text-sm">{result.note}</p>}
-        <button onClick={onFinish} className="body-font mt-3 w-full bg-stone-800 text-white py-3 rounded-xl min-h-[48px] active:bg-stone-700">
-          Σειρά επόμενης ομάδας →
-        </button>
+        {!readOnly && (
+          <button onClick={onFinish} className="body-font mt-3 w-full bg-stone-800 text-white py-3 rounded-xl min-h-[48px] active:bg-stone-700">
+            Σειρά επόμενης ομάδας →
+          </button>
+        )}
       </div>
     );
   }
+
+  if (readOnly) return null;
 
   return (
     <>
@@ -666,28 +665,28 @@ function AnswerInput({ question, onFinish, onAward, onResolved, activePowerUp })
 // ============================================================================
 // QUESTION TYPE COMPONENTS
 // ============================================================================
-function TextQuestion({ question, onFinish, onAward, onResolved, activePowerUp }) {
+function TextQuestion({ question, onFinish, onAward, onResolved, activePowerUp, readOnly, view, onView }) {
   return (
     <>
       <p className="body-font text-xl text-stone-800 mb-4 leading-relaxed">{question.q}</p>
-      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
+      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} readOnly={readOnly} view={view} onView={onView} />
     </>
   );
 }
 
-function LogoQuestion({ question, onFinish, onAward, onResolved, activePowerUp }) {
+function LogoQuestion({ question, onFinish, onAward, onResolved, activePowerUp, readOnly, view, onView }) {
   return (
     <>
       <p className="body-font text-xl text-stone-800 mb-3 text-center">{question.q}</p>
       <div className="bg-white rounded-xl p-3 mb-4 flex justify-center items-center h-44 border-2 border-stone-300">
         <img src={question.imageUrl} alt="Logo" className="max-h-36 max-w-full object-contain" />
       </div>
-      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
+      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} readOnly={readOnly} view={view} onView={onView} />
     </>
   );
 }
 
-function ImageTextQuestion({ question, onFinish, onAward, onResolved, activePowerUp }) {
+function ImageTextQuestion({ question, onFinish, onAward, onResolved, activePowerUp, readOnly, view, onView }) {
   return (
     <>
       <div className="rounded-xl mb-3 border-2 border-stone-300 bg-stone-100">
@@ -709,12 +708,15 @@ function ImageTextQuestion({ question, onFinish, onAward, onResolved, activePowe
         onAward={onAward}
         onResolved={onResolved}
         activePowerUp={activePowerUp}
+        readOnly={readOnly}
+        view={view}
+        onView={onView}
       />
     </>
   );
 }
 
-function TransferQuestion({ question, onFinish, onAward, onResolved, activePowerUp }) {
+function TransferQuestion({ question, onFinish, onAward, onResolved, activePowerUp, readOnly, view, onView }) {
   return (
     <>
       <div className="bg-stone-800 rounded-t-xl py-2 px-4 text-center">
@@ -728,12 +730,12 @@ function TransferQuestion({ question, onFinish, onAward, onResolved, activePower
         <span className="handwritten text-2xl text-white font-bold text-center">{question.to}</span>
       </div>
       <p className="body-font text-stone-600 text-center mb-3 text-sm">Ποιος παίκτης έκανε αυτή τη μεταγραφή;</p>
-      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
+      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} readOnly={readOnly} view={view} onView={onView} />
     </>
   );
 }
 
-function CareerTableQuestion({ question, onFinish, onAward, onResolved, activePowerUp }) {
+function CareerTableQuestion({ question, onFinish, onAward, onResolved, activePowerUp, readOnly, view, onView }) {
   return (
     <>
       <div className="bg-gradient-to-b from-purple-600 to-purple-800 rounded-xl p-3 mb-4">
@@ -755,14 +757,16 @@ function CareerTableQuestion({ question, onFinish, onAward, onResolved, activePo
 </div>
       </div>
       <p className="body-font text-stone-600 text-center mb-3 text-sm">Ποιος είναι αυτός ο παίκτης;</p>
-      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} />
+      <AnswerInput question={question} onFinish={onFinish} onAward={onAward} onResolved={onResolved} activePowerUp={activePowerUp} readOnly={readOnly} view={view} onView={onView} />
     </>
   );
 }
 
-function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowerUp, onUsePowerUp }) {
+function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowerUp, onUsePowerUp, readOnly, view, onView }) {
   const [input, setInput] = useState('');
-  const [result, setResult] = useState(null);
+  const [localResult, setResult] = useState(null);
+  const result = readOnly ? (view?.result || null) : localResult;
+  useMirror(readOnly, onView, { result: localResult });
   const [verifying, setVerifying] = useState(false);
   const inputRef = useRef(null);
 
@@ -824,7 +828,7 @@ function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowe
   </div>
 )}
 
-      {!result && (
+      {!result && !readOnly && (
         <div className="flex gap-2">
           <input
             ref={inputRef}
@@ -844,7 +848,7 @@ function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowe
         </div>
       )}
 
-      {!result && (
+      {!result && !readOnly && (
         <button
           onClick={handlePass}
           disabled={verifying}
@@ -856,9 +860,11 @@ function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowe
       {result === 'correct' && (
         <div className="bg-green-100 border border-green-400 rounded-lg p-3 text-center">
           <p className="text-green-700 font-bold body-font">✓ Σωστό!</p>
-          <button onClick={onSkip} className="mt-2 bg-stone-700 text-white px-6 py-2.5 rounded-lg font-bold min-h-[44px] body-font">
-            Επόμενο →
-          </button>
+          {!readOnly && (
+            <button onClick={onSkip} className="mt-2 bg-stone-700 text-white px-6 py-2.5 rounded-lg font-bold min-h-[44px] body-font">
+              Επόμενο →
+            </button>
+          )}
         </div>
       )}
 
@@ -866,9 +872,11 @@ function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowe
         <div className="bg-red-100 border border-red-400 rounded-lg p-3 text-center">
           <p className="text-red-700 font-bold body-font">{result === 'pass' ? 'Πάσο' : '✗ Λάθος!'}</p>
           <p className="text-sm text-gray-600 body-font">Σωστό: {question.answer.split('|')[0]}</p>
-          <button onClick={onSkip} className="mt-2 bg-stone-700 text-white px-6 py-2.5 rounded-lg font-bold min-h-[44px] body-font">
-            Επόμενο →
-          </button>
+          {!readOnly && (
+            <button onClick={onSkip} className="mt-2 bg-stone-700 text-white px-6 py-2.5 rounded-lg font-bold min-h-[44px] body-font">
+              Επόμενο →
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -878,17 +886,22 @@ function WhosMissingQuestion({ question, onAward, onSkip, multiplier, activePowe
 // ============================================================================
 // TOP 5 QUESTION
 // ============================================================================
-function Top5Question({ question, multiplier, onAward, onFinish }) {
+function Top5Question({ question, multiplier, onAward, onFinish, readOnly, view, onView }) {
   const answers = (question.answer || '').split('|').map(a => a.trim());
   // A position can hold several names separated by "/" (e.g. a tie for 5th): any of them counts.
   const altsOf = (a) => a.split('/').map((x) => x.trim()).filter(Boolean);
   const slotMatches = (a, normText) => altsOf(a).some((x) => normalize(x) === normText);
   const slotLabel = (a) => altsOf(a).join(' / ');
-  const [revealed, setRevealed] = useState([]);
-  const [wrongAnswers, setWrongAnswers] = useState([]);
+  const [localRevealed, setRevealed] = useState([]);
+  const [localWrong, setWrongAnswers] = useState([]);
   const [input, setInput] = useState('');
-  const [done, setDone] = useState(false);
-  const [showStopDialog, setShowStopDialog] = useState(false);
+  const [localDone, setDone] = useState(false);
+  const [localStop, setShowStopDialog] = useState(false);
+  const revealed = readOnly ? (view?.revealed || []) : localRevealed;
+  const wrongAnswers = readOnly ? (view?.wrong || []) : localWrong;
+  const done = readOnly ? !!view?.done : localDone;
+  const showStopDialog = readOnly ? !!view?.stop : localStop;
+  useMirror(readOnly, onView, { revealed: localRevealed, wrong: localWrong, done: localDone, stop: localStop });
   const [verifying, setVerifying] = useState(false);
   const inputRef = useRef(null);
 
@@ -1015,6 +1028,7 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
             Σταμάτα → <strong>1 πόντος</strong> | Συνέχισε → <strong>{multiplier}</strong> (ή 0)
           </p>
           <div className="flex gap-2 justify-center">
+            {!readOnly && (<>
             <button onClick={handleStop}
               className="body-font bg-amber-500 text-white px-4 py-2.5 rounded-lg font-bold active:bg-amber-600 min-h-[44px]">
               Σταματώ
@@ -1023,11 +1037,12 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
               className="body-font bg-green-600 text-white px-4 py-2.5 rounded-lg font-bold active:bg-green-700 min-h-[44px]">
               Συνεχίζω!
             </button>
+            </>)}
           </div>
         </div>
       )}
 
-      {!done && !showStopDialog && (
+      {!done && !showStopDialog && !readOnly && (
         <div className="flex gap-2">
           <input
             ref={inputRef}
@@ -1045,7 +1060,7 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
         </div>
       )}
 
-      {!done && !showStopDialog && (
+      {!done && !showStopDialog && !readOnly && (
         <button onClick={handlePass} disabled={verifying}
           className="body-font w-full bg-white border-2 border-stone-300 text-stone-600 py-2.5 rounded-lg active:bg-stone-100 disabled:opacity-50 min-h-[44px]">
           Πάσο
@@ -1062,10 +1077,12 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
               ))}
             </>
           )}
-          <button onClick={onFinish}
-            className="body-font w-full bg-stone-700 text-white py-3 rounded-lg font-bold active:bg-stone-800 min-h-[48px]">
-            Επόμενο →
-          </button>
+          {!readOnly && (
+            <button onClick={onFinish}
+              className="body-font w-full bg-stone-700 text-white py-3 rounded-lg font-bold active:bg-stone-800 min-h-[48px]">
+              Επόμενο →
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1496,11 +1513,13 @@ async function checkScorers(expectedNames, givenNames, matchLabel) {
   return remaining.length === 0;
 }
 
-function GuessTheScoreQuestion({ question, onFinish, onAward, activePowerUp }) {
+function GuessTheScoreQuestion({ question, onFinish, onAward, activePowerUp, readOnly, view, onView }) {
   const [score, setScore] = useState('');
   const [scorers, setScorers] = useState('');
   const [verifying, setVerifying] = useState(false);
-  const [result, setResult] = useState(null);   // { points, passed }
+  const [localResult, setResult] = useState(null);   // { points, passed }
+  const result = readOnly ? (view?.result || null) : localResult;
+  useMirror(readOnly, onView, { result: localResult });
   const scoreRef = useRef(null);
   const scorersRef = useRef(null);
 
@@ -1562,11 +1581,13 @@ function GuessTheScoreQuestion({ question, onFinish, onAward, activePowerUp }) {
           )}
           <p className="body-font text-stone-600 text-sm">Σκορ: <strong>{question.a}</strong></p>
           <p className="body-font text-stone-600 text-sm">Σκόρερ: <strong>{expected.length ? expected.join(', ') : 'κανένας'}</strong></p>
-          <button onClick={onFinish} className="body-font mt-3 w-full bg-stone-800 text-white py-3 rounded-xl min-h-[48px] active:bg-stone-700">
-            Σειρά επόμενης ομάδας →
-          </button>
+          {!readOnly && (
+            <button onClick={onFinish} className="body-font mt-3 w-full bg-stone-800 text-white py-3 rounded-xl min-h-[48px] active:bg-stone-700">
+              Σειρά επόμενης ομάδας →
+            </button>
+          )}
         </div>
-      ) : (
+      ) : readOnly ? null : (
         <>
           <input
             ref={scoreRef}

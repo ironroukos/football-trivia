@@ -211,47 +211,6 @@ export function RoomCoinFlip({ sharedStyle, teamNames, side, coin, canContinue, 
 }
 
 // ----------------------------------------------------------------------------
-// The open question as seen by the team that is waiting: same frame, no answer field
-// ----------------------------------------------------------------------------
-export function WatchingQuestion({ question, playerName, resolved, result }) {
-  const title = question.q || '';
-  return (
-    <div className="fixed inset-0 bg-black/70 flex items-end sm:items-center justify-center z-50 backdrop-blur-sm" data-testid="watching-question">
-      <div className="bg-gradient-to-b from-amber-50 to-orange-50 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[95vh] flex flex-col border-t-4 sm:border-4 border-stone-800 safe-bottom">
-        <div className="p-4 pb-2 flex-shrink-0">
-          <div className="body-font text-xs text-stone-500 uppercase tracking-wider">{question.category}</div>
-          <div className="handwritten text-xl text-amber-700 font-bold">Αξίζει ×{question.multiplier}</div>
-        </div>
-        <div className="flex-1 overflow-y-auto modal-scroll px-4 pb-4 space-y-3">
-          {question.type === 'transfer' && (question.from || question.to) && (
-            <p className="body-font text-stone-600 text-sm">{question.from} → {question.to} {question.year && `(${question.year})`}</p>
-          )}
-          <p className="body-font text-stone-800 text-lg font-bold leading-snug">{title}</p>
-          {question.imageUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={question.imageUrl} alt="" className="w-full max-h-64 object-contain rounded-xl bg-white" />
-          )}
-          {!resolved ? (
-            <p className="body-font text-center text-stone-500 animate-pulse flex items-center justify-center gap-2">
-              <Sparkles size={16} className="animate-spin text-amber-500" /> Παίζει ο/η {playerName}…
-            </p>
-          ) : (
-            <div className={`rounded-xl p-4 text-center ${result?.pts > 0 ? 'bg-green-100 border-2 border-green-600' : 'bg-red-100 border-2 border-red-600'}`}>
-              <div className="flex items-center justify-center gap-2">
-                {result?.pts > 0
-                  ? <><Check size={26} className="text-green-700" /><span className="handwritten text-2xl text-green-700 font-bold">{playerName}: +{result.pts}</span></>
-                  : <><X size={26} className="text-red-700" /><span className="handwritten text-2xl text-red-700 font-bold">{playerName}: 0 πόντοι</span></>}
-              </div>
-              <p className="body-font text-stone-500 text-sm mt-1">Συνεχίζει ο/η {playerName}…</p>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ----------------------------------------------------------------------------
 // Small notices under the header: opponent offline, connection lost, write errors
 // ----------------------------------------------------------------------------
 export function RoomNotice({ children }) {
