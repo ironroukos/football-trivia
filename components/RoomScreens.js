@@ -214,8 +214,7 @@ export function RoomCoinFlip({ sharedStyle, teamNames, side, coin, canContinue, 
 // The open question as seen by the team that is waiting: same frame, no answer field
 // ----------------------------------------------------------------------------
 export function WatchingQuestion({ question, playerName, resolved, result }) {
-  const title = question.q || question.subject || '';
-  const values = question.type === 'higherlower' ? String(question.values || '').split('|').map((s) => s.trim()).filter(Boolean) : [];
+  const title = question.q || '';
   return (
     <div className="fixed inset-0 bg-black/70 flex items-end sm:items-center justify-center z-50 backdrop-blur-sm" data-testid="watching-question">
       <div className="bg-gradient-to-b from-amber-50 to-orange-50 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md max-h-[95vh] flex flex-col border-t-4 sm:border-4 border-stone-800 safe-bottom">
@@ -228,11 +227,6 @@ export function WatchingQuestion({ question, playerName, resolved, result }) {
             <p className="body-font text-stone-600 text-sm">{question.from} → {question.to} {question.year && `(${question.year})`}</p>
           )}
           <p className="body-font text-stone-800 text-lg font-bold leading-snug">{title}</p>
-          {values.length > 0 && (
-            <div className="grid grid-cols-2 gap-2">
-              {values.map((v, i) => <div key={i} className="bg-white border-2 border-stone-300 rounded-xl p-3 text-center body-font">{v}</div>)}
-            </div>
-          )}
           {question.imageUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={question.imageUrl} alt="" className="w-full max-h-64 object-contain rounded-xl bg-white" />

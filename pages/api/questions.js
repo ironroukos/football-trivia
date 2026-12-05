@@ -10,7 +10,6 @@ const CATEGORY_MULTIPLIERS = {
   'Retro Transfers': 2,
   'Player ID': 2,
   'Manager ID': 2,
-  'Higher/Lower': 1,
   "Who's Missing": 3,
   'Top 5': 3,
   'Club Combo': 2,
@@ -34,7 +33,6 @@ const CATEGORY_TYPES = {
   'Retro Transfers':  'transfer',
   'Player ID':        'imageText',
   'Manager ID':       'imageText',
-  'Higher/Lower':     'higherlower',
   "Who's Missing":    'whomissing',
   'Top 5':            'top5',
   'Club Combo':        'clubcombo',
@@ -50,7 +48,6 @@ const CATEGORY_ENVS = [
   { name: 'Retro Transfers',  url: process.env.SHEET_Retro_Transfers },
   { name: 'Player ID',        url: process.env.SHEET_Player_ID },
   { name: 'Manager ID',       url: process.env.SHEET_Manager_ID },
-  { name: 'Higher/Lower',     url: process.env.SHEET_Higher_Lower },
   { name: "Who's Missing",    url: process.env.SHEET_Whos_Missing },
   { name: 'Top 5',            url: process.env.SHEET_Top_5 },
   { name: 'Club Combo',       url: process.env.SHEET_Club_Combo },
@@ -79,7 +76,7 @@ function parseCsv(csvText) {
     headers.forEach((h, i) => { row[h] = cols[i] || ''; });
     return row;
   }).filter(row => {
-    return (row.question || row.subject || row.period) && (row.answer || row.player || row.values);
+    return (row.question || row.period) && (row.answer || row.player);
   });
 }
 
@@ -148,17 +145,6 @@ function buildQuestion(row, name) {
         question:  row.question || '',
         answer:    row.answer   || '',
         scorers:   row.scorers  || '',
-        image_url: null,
-      };
-
-    case 'higherlower':
-      return {
-        type,
-        category: name,
-        multiplier,
-        subject:  row.subject || '',
-        values:   row.values  || '',
-        answer:   row.answer  || '',
         image_url: null,
       };
 
