@@ -21,7 +21,6 @@ const ALL_CATEGORIES = [
   { name: "Who's Missing",   bg: '#7BC142', textColor: '#f5ffe8' },
   { name: 'Top 5',           bg: '#4A7C28', textColor: '#f5ffe8' },
   { name: 'Retro Transfers', bg: '#1B4E7C', textColor: '#ffffff' },
-  { name: 'Higher/Lower',    bg: '#EA7E1E', textColor: '#ffffff' },
   { name: 'Club Combo',      bg: '#2C7873', textColor: '#ffffff' },
   { name: 'Lost Files',      bg: '#5C4A6E', textColor: '#ffffff' },
   { name: 'Guess the Score', bg: '#BE185D', textColor: '#ffffff' },
@@ -557,7 +556,6 @@ function QuestionModal({ question, onFinish, onAward, onResolved, activePowerUp,
               case 'transfer':    return <TransferQuestion {...props} />;
               case 'careerTable': return <CareerTableQuestion {...props} />;
               case 'whomissing':  return <WhosMissingQuestion {...props} />;
-              case 'higherlower': return <HigherLowerQuestion {...props} />;
               case 'top5':        return <Top5Question {...props} />;
               case 'guessscore':  return <GuessTheScoreQuestion {...props} />;
               default:            return <TextQuestion {...props} />;
@@ -1069,104 +1067,6 @@ function Top5Question({ question, multiplier, onAward, onFinish }) {
             Επόμενο →
           </button>
         </div>
-      )}
-    </div>
-  );
-}
-
-// ============================================================================
-// HIGHER / LOWER QUESTION
-// Sheet columns:
-//   subject  — the comparison theme  (e.g. "Ακριβότερη μεταγραφή")
-//   values   — the two options       (e.g. "Sancho & Antony")
-//   answer   — the correct one       (e.g. "Antony")
-// ============================================================================
-function HigherLowerQuestion({ question, onAward, onSkip, multiplier }) {
-  const subject = question.subject || question.question || '';
-  // Parse "A & B" — support & or vs or |
-  const rawValues = question.values || question.q || '';
-  const parts = rawValues.split(/\s*[&|]\s*|\s+vs\s+/i).map(s => s.trim()).filter(Boolean);
-  const optionA = parts[0] || 'Option A';
-  const optionB = parts[1] || 'Option B';
-  const correctAnswer = normalize(question.answer || '');
-
-  const [picked, setPicked] = useState(null);   // 'A' | 'B'
-  const [revealed, setRevealed] = useState(false);
-
-  const correctOption = normalize(optionA) === correctAnswer ? 'A' : 'B';
-
-  function handlePick(choice) {
-    if (revealed) return;
-    setPicked(choice);
-    setRevealed(true);
-    onAward(choice === correctOption ? multiplier : 0);
-  }
-
-  function btnStyle(choice) {
-    const base = 'w-full py-5 px-4 rounded-2xl body-font text-xl font-bold border-4 transition active:scale-95 min-h-[72px] flex items-center justify-center text-center leading-snug';
-    if (!revealed) {
-      return choice === 'A'
-        ? `${base} bg-blue-50 border-blue-500 text-blue-900`
-        : `${base} bg-red-50 border-red-500 text-red-900`;
-    }
-    const isCorrect  = choice === correctOption;
-    const wasPicked  = choice === picked;
-    if (isCorrect)             return `${base} bg-green-100 border-green-600 text-green-900`;
-    if (wasPicked && !isCorrect) return `${base} bg-red-100 border-red-600 text-red-900`;
-    return `${base} bg-stone-100 border-stone-300 text-stone-400 opacity-50`;
-  }
-
-  return (
-    <div className="space-y-4">
-      {/* Theme banner */}
-      <div className="bg-orange-600 rounded-2xl py-3 px-4 text-center">
-        <p className="body-font text-orange-200 text-xs uppercase tracking-widest mb-0.5">Ποιο είναι υψηλότερο/μεγαλύτερο;</p>
-        <p className="handwritten text-2xl text-white font-bold leading-tight">{subject}</p>
-      </div>
-
-      {/* The two options */}
-      <div className="space-y-3">
-        <button onClick={() => handlePick('A')} disabled={revealed} className={btnStyle('A')}>
-          {revealed && correctOption === 'A' && <span className="mr-2 text-green-600 text-2xl">✓</span>}
-          {revealed && picked === 'A' && correctOption !== 'A' && <span className="mr-2 text-red-500 text-2xl">✗</span>}
-          <span>{optionA}</span>
-        </button>
-
-        <div className="flex items-center gap-2">
-          <div className="flex-1 h-px bg-stone-300" />
-          <span className="body-font text-stone-400 text-sm font-bold">VS</span>
-          <div className="flex-1 h-px bg-stone-300" />
-        </div>
-
-        <button onClick={() => handlePick('B')} disabled={revealed} className={btnStyle('B')}>
-          {revealed && correctOption === 'B' && <span className="mr-2 text-green-600 text-2xl">✓</span>}
-          {revealed && picked === 'B' && correctOption !== 'B' && <span className="mr-2 text-red-500 text-2xl">✗</span>}
-          <span>{optionB}</span>
-        </button>
-      </div>
-
-      {/* Result */}
-      {revealed && (
-        <>
-          <div className={`rounded-xl p-3 text-center border-2 ${
-            picked === correctOption ? 'bg-green-100 border-green-500' : 'bg-red-100 border-red-500'
-          }`}>
-            <p className={`handwritten text-2xl font-bold ${
-              picked === correctOption ? 'text-green-700' : 'text-red-700'
-            }`}>
-              {picked === correctOption ? '✓ Σωστά!' : '✗ Λάθος!'}
-            </p>
-            {picked !== correctOption && (
-              <p className="body-font text-stone-600 text-sm mt-1">
-                Σωστό: <strong>{correctOption === 'A' ? optionA : optionB}</strong>
-              </p>
-            )}
-          </div>
-
-          <button onClick={onSkip} className="body-font w-full bg-stone-800 text-white py-3 rounded-xl font-bold active:bg-stone-700 min-h-[48px]">
-            Επόμενο →
-          </button>
-        </>
       )}
     </div>
   );
